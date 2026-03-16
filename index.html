@@ -619,6 +619,63 @@
     0%, 100% { opacity: 1; }
     50% { opacity: 0.3; }
   }
+
+  /* API KEY */
+  .api-row {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    margin-bottom: 1rem;
+    padding-bottom: 1rem;
+    border-bottom: 1px solid var(--border);
+  }
+  .api-label {
+    font-family: var(--mono);
+    font-size: 0.68rem;
+    color: var(--text2);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    white-space: nowrap;
+  }
+  .api-input-wrap { flex: 1; position: relative; }
+  .api-input-wrap input {
+    width: 100%;
+    background: var(--bg3);
+    border: 1px solid var(--border2);
+    border-radius: 8px;
+    padding: 0.55rem 3rem 0.55rem 0.75rem;
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 0.8rem;
+    outline: none;
+    transition: border-color 0.2s;
+  }
+  .api-input-wrap input:focus { border-color: var(--accent); }
+  .api-input-wrap input.valid { border-color: rgba(0,212,160,0.5); }
+  .api-input-wrap input.invalid { border-color: rgba(255,77,106,0.5); }
+  .toggle-vis {
+    position: absolute; right: 0.6rem; top: 50%; transform: translateY(-50%);
+    background: none; border: none; color: var(--text3); cursor: pointer;
+    font-size: 0.68rem; font-family: var(--mono); transition: color 0.2s; padding: 0;
+  }
+  .toggle-vis:hover { color: var(--text2); }
+  .api-status {
+    font-family: var(--mono);
+    font-size: 0.65rem;
+    white-space: nowrap;
+    color: var(--text3);
+  }
+  .error-msg {
+    background: rgba(255,77,106,0.08);
+    border: 1px solid rgba(255,77,106,0.25);
+    border-radius: 8px;
+    padding: 0.6rem 0.9rem;
+    font-family: var(--mono);
+    font-size: 0.75rem;
+    color: var(--danger);
+    margin-bottom: 0.8rem;
+    display: none;
+  }
 </style>
 </head>
 <body>
@@ -649,6 +706,17 @@
   <!-- INPUT -->
   <div class="input-panel">
     <h2>트레이딩 플랜 설정</h2>
+
+    <!-- API KEY ROW -->
+    <div class="api-row">
+      <label class="api-label">API KEY</label>
+      <div class="api-input-wrap">
+        <input type="password" id="api-key" placeholder="sk-ant-api03-..." oninput="onApiInput(this)">
+        <button class="toggle-vis" onclick="toggleVis()" id="vis-btn">표시</button>
+      </div>
+      <div class="api-status" id="api-status">미입력</div>
+    </div>
+
     <div class="input-grid">
       <div class="input-group">
         <label>코인 선택</label>
@@ -666,6 +734,7 @@
         <input type="number" id="maxloss" value="100000" placeholder="100000">
       </div>
     </div>
+    <div class="error-msg" id="error-msg"></div>
     <button class="analyze-btn" id="analyze-btn" onclick="runAnalysis()">
       트레이딩 플랜 분석 시작
     </button>
@@ -750,6 +819,32 @@ const COINGECKO = "https://api.coingecko.com/api/v3";
 
 let currentPrice = null;
 let tradeLogs = [];
+let visOn = false;
+
+// API 키 관련
+function getApiKey() { return document.getElementById('api-key').value.trim(); }
+
+function onApiInput(el) {
+  const v = el.value.trim();
+  const status = document.getElementById('api-status');
+  if (!v) { el.className=''; status.textContent='미입력'; status.style.color='var(--text3)'; return; }
+  if (v.startsWith('sk-ant-')) { el.className='valid'; status.textContent='✓ 유효'; status.style.color='var(--success)'; }
+  else { el.className='invalid'; status.textContent='형식 오류'; status.style.color='var(--danger)'; }
+}
+
+function toggleVis() {
+  const inp = document.getElementById('api-key');
+  const btn = document.getElementById('vis-btn');
+  visOn = !visOn;
+  inp.type = visOn ? 'text' : 'password';
+  btn.textContent = visOn ? '숨김' : '표시';
+}
+
+function showError(msg) {
+  const el = document.getElementById('error-msg');
+  el.textContent = msg; el.style.display = 'block';
+  setTimeout(() => { el.style.display = 'none'; }, 6000);
+}
 
 // 실시간 가격 조회
 async function fetchPrice(coinId = 'bitcoin') {
@@ -794,28 +889,33 @@ function calcPlan(price, invest, maxloss) {
 }
 
 // Claude API 호출
-async function getClaudeAnalysis(coinName, price, plan) {
+async function getClaudeAnalysis(apiKey, coinName, price, plan) {
   const now = new Date().toLocaleString('ko-KR');
   const prompt = `당신은 암호화폐 기술적 분석가입니다. 아래 정보를 바탕으로 한국어로 간결하게 트레이딩 분석을 제공하세요.
 
 현재 시간: ${now}
 코인: ${coinName}/KRW
 현재가: ₩${price.toLocaleString('ko-KR')}
-진입가: ₩${price.toLocaleString('ko-KR')}
 목표가1: ₩${plan.target1Price.toLocaleString('ko-KR')} (+4%)
 목표가2: ₩${plan.target2Price.toLocaleString('ko-KR')} (+9%)
 손절가: ₩${plan.stopPrice.toLocaleString('ko-KR')} (-${(plan.stopPct*100).toFixed(1)}%)
+리스크:리워드 = 1:${plan.rr1} (목표1) / 1:${plan.rr2} (목표2)
 
-다음 형식으로 작성하세요 (총 200자 이내):
+형식 (200자 이내):
 1. 현재 시장 상황 (한 문장)
 2. 진입 근거 및 주의사항 (두 문장)
-3. 오늘 진입 추천 여부: 매수 / 관망 / 매도 중 하나
+3. 추천: 매수 / 관망 / 매도
 
-※ 반드시 "이것은 투자 조언이 아닙니다"로 마무리하세요.`;
+마지막 줄: "이것은 투자 조언이 아닙니다"`;
 
   const response = await fetch(CLAUDE_API, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      'x-api-key': apiKey,
+      'anthropic-version': '2023-06-01',
+      'anthropic-dangerous-direct-browser-access': 'true'
+    },
     body: JSON.stringify({
       model: "claude-sonnet-4-20250514",
       max_tokens: 1000,
@@ -823,12 +923,21 @@ async function getClaudeAnalysis(coinName, price, plan) {
     })
   });
 
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({}));
+    throw new Error(err?.error?.message || `API 오류 (${response.status})`);
+  }
+
   const data = await response.json();
   return data.content?.[0]?.text || "분석을 불러오지 못했습니다.";
 }
 
 // 메인 분석 실행
 async function runAnalysis() {
+  const apiKey = getApiKey();
+  if (!apiKey) { showError('API 키를 입력해주세요.'); return; }
+  if (!apiKey.startsWith('sk-ant-')) { showError('올바른 Anthropic API 키 형식이 아닙니다 (sk-ant-... 로 시작).'); return; }
+
   const coin = document.getElementById('coin').value;
   const coinName = coin === 'bitcoin' ? 'BTC' : 'ETH';
   const invest = parseInt(document.getElementById('invest').value);
@@ -848,18 +957,19 @@ async function runAnalysis() {
   loading.style.display = 'flex';
   results.style.display = 'none';
 
-  loadingText.textContent = '실시간 가격 수집 중...';
-  const priceData = await fetchPrice(coin);
-  if (!priceData) { alert('가격 데이터를 불러오지 못했습니다. 잠시 후 다시 시도하세요.'); btn.disabled = false; loading.style.display = 'none'; return; }
+  try {
+    loadingText.textContent = '실시간 가격 수집 중...';
+    const priceData = await fetchPrice(coin);
+    if (!priceData) throw new Error('가격 데이터를 불러오지 못했습니다. 잠시 후 다시 시도하세요.');
 
-  currentPrice = priceData.price;
-  const plan = calcPlan(currentPrice, invest, maxloss);
+    currentPrice = priceData.price;
+    const plan = calcPlan(currentPrice, invest, maxloss);
 
-  loadingText.textContent = 'AI 분석 중...';
-  const analysis = await getClaudeAnalysis(coinName, currentPrice, plan);
+    loadingText.textContent = 'Claude AI 분석 중...';
+    const analysis = await getClaudeAnalysis(apiKey, coinName, currentPrice, plan);
 
-  loading.style.display = 'none';
-  results.style.display = 'block';
+    loading.style.display = 'none';
+    results.style.display = 'block';
 
   // 타임스탬프
   document.getElementById('timestamp').textContent = new Date().toLocaleString('ko-KR');
@@ -926,7 +1036,7 @@ async function runAnalysis() {
     `현재가 <code>₩${currentPrice.toLocaleString('ko-KR')}</code> 확인 후 <code>지정가 매수</code> 선택`,
     `주문 금액 <code>₩${invest.toLocaleString()}</code> 입력 → 수량 <code>${plan.qty.toFixed(6)} ${coinName}</code> 자동 계산됨`,
     `매수 체결 즉시: <code>지정가 매도</code>로 손절가 <code>₩${plan.stopPrice.toLocaleString('ko-KR')}</code> 예약 주문 등록`,
-    `1차 목표 <code>₩${plan.target1Price.toLocaleString('ko-KR')}</code> 도달 시 50% 매도, 나머지는 <code>₩${plan.target2Price.toLocaleString('ko-KR')}</code>까지 유지`,
+    `목표 도달 시 직접 수동 매도 후 남은 손절 주문 취소 (업비트는 OCO 미지원)`,
   ];
 
   document.getElementById('order-steps').innerHTML = steps.map((s, i) =>
@@ -935,6 +1045,11 @@ async function runAnalysis() {
       <div class="step-text">${s}</div>
     </div>`
   ).join('');
+
+  } catch(e) {
+    loading.style.display = 'none';
+    showError(`오류: ${e.message}`);
+  }
 
   btn.disabled = false;
 }
